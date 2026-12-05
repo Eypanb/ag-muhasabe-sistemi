@@ -186,11 +186,12 @@ def pdf_ekstre_olustur(musteri_bilgi, hareketler_df, net_bakiye):
     return buffer
 
 # ==============================================================================
-# SOL MENÜ
+# SOL MENÜ VE MOBİL GÖRÜNÜM AYARI
 # ==============================================================================
 with st.sidebar:
     st.title("💼 Atölye Finans")
     st.caption("🟢 Google Sheets Bağlantılı")
+    mobil_mod = st.toggle("📱 Telefona Özel Sade Görünüm", value=False)
     st.markdown("---")
 
     sayfa = st.radio(
@@ -202,6 +203,12 @@ with st.sidebar:
             f"🗑️ Silinenler ({len(db_silinenler_df)})"
         ]
     )
+
+    if mobil_mod:
+        st.markdown("---")
+        with st.expander("📲 Ana Ekrana Ekle"):
+            st.write("iPhone (Safari): Alttaki Paylaş tuşuna basıp 'Ana Ekrana Ekle' seçin.")
+            st.write("Android (Chrome): Sağ üstteki üç noktaya basıp 'Ana ekrana ekle' seçin.")
 
 # ==============================================================================
 # 1. MODÜL: MÜŞTERİLER & DETAYLI CARİ EKSTRE
@@ -249,105 +256,165 @@ if sayfa == "👥 Müşteriler & Cari Ekstreler":
             toplam_odeme = m_hareketler[m_hareketler["islem_turu"].astype(str).str.contains("-")]["tutar_tl"].sum() if not m_hareketler.empty else 0.0
             net_bakiye = toplam_satis - toplam_odeme
 
-            c1, c2, c3 = st.columns(3)
-            c1.metric("Verilen Mal / Hizmet (+)", f"{toplam_satis:,.2f} ₺")
-            c2.metric("Alınan Ödeme (-)", f"{toplam_odeme:,.2f} ₺")
-            c3.metric("Kalan Borç (Bakiye)", f"{net_bakiye:,.2f} ₺", delta="Borçlu" if net_bakiye > 0 else "Ödendi", delta_color="inverse")
+            if mobil_mod:
+                c1, c2 = st.columns(2)
+                c1.metric("Verilen (+)", f"{toplam_satis:,.2f} ₺")
+                c2.metric("Alınan (-)", f"{toplam_odeme:,.2f} ₺")
+                st.metric("Kalan Borç", f"{net_bakiye:,.2f} ₺")
+            else:
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Verilen Mal / Hizmet (+)", f"{toplam_satis:,.2f} ₺")
+                c2.metric("Alınan Ödeme (-)", f"{toplam_odeme:,.2f} ₺")
+                c3.metric("Kalan Borç (Bakiye)", f"{net_bakiye:,.2f} ₺", delta="Borçlu" if net_bakiye > 0 else "Ödendi", delta_color="inverse")
 
             st.markdown("<br>", unsafe_allow_html=True)
-            st.markdown(f"##### 📅 {secilen_musteri['ad']} - Zaman Sıralı Cari Ekstre (PDF İçin Satır Seçin)")
+            st.markdown(f"##### 📅 {secilen_musteri['ad']} - Zaman Sıralı Cari Ekstre")
 
             if not m_hareketler.empty:
-                th0, th1, th2, th3, th4, th5, th6 = st.columns([0.5, 1.2, 2.0, 1.8, 1.4, 1.4, 0.6])
-                th0.markdown("**Seç**")
-                th1.markdown("**Tarih**")
-                th2.markdown("**İşlem Yönü**")
-                th3.markdown("**Açıklama / Döviz**")
-                th4.markdown("**TL Tutar**")
-                th5.markdown("**Kalan Borç**")
-                th6.markdown("**Sil**")
-                st.markdown("---")
+                if mobil_mod:
+                    secilen_satirlar = []
+                    for _, row in m_hareketler.iterrows():
+                        yon_isaret = "+" if "+" in str(row["islem_turu"]) else "-"
+                        m_sol, m_sag = st.columns([3.5, 1.5])
+                        m_sol.write(f"**{row['tarih']}** | {yon_isaret}{float(row['tutar_tl']):,.2f} ₺\n\n{row['aciklama']}")
+                        if m_sag.checkbox("PDF", key=f"m_chk_{row['id']}"):
+                            secilen_satirlar.append(row)
+                        st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
 
-                secilen_satirlar = []
-                for _, row in m_hareketler.iterrows():
-                    r0, r1, r2, r3, r4, r5, r6 = st.columns([0.5, 1.2, 2.0, 1.8, 1.4, 1.4, 0.6])
+                    if secilen_satirlar:
+                        secilen_df = pd.DataFrame(secilen_satirlar)
+                        pdf_data = pdf_ekstre_olustur(secilen_musteri, secilen_df, net_bakiye)
+                        st.download_button(
+                            label=f"📄 {len(secilen_satirlar)} Kalem PDF İndir",
+                            data=pdf_data,
+                            file_name=f"{secilen_musteri['ad']}_Secilen_Ekstre.pdf",
+                            mime="application/pdf",
+                            type="primary",
+                            use_container_width=True
+                        )
 
-                    is_checked = r0.checkbox("Seç", key=f"chk_{row['id']}", label_visibility="collapsed")
-                    if is_checked:
-                        secilen_satirlar.append(row)
-
-                    r1.write(str(row["tarih"]))
-                    if "+" in str(row["islem_turu"]):
-                        r2.markdown("➕ **Mal Satışı (Borç)**")
-                    else:
-                        r2.markdown("➖ **Ödeme Alındı**")
-
-                    d_cinsi = row.get("doviz_cinsi", "TL")
-                    d_tutar = float(row.get("doviz_tutar", row["tutar_tl"]))
-                    kur_degeri = float(row.get("kur", 1.0))
-
-                    if d_cinsi != "TL":
-                        r3.write(f"{row['aciklama']} ({d_tutar:,.2f} {d_cinsi} @ {kur_degeri} TL)")
-                    else:
-                        r3.write(str(row["aciklama"]))
-
-                    if "+" in str(row["islem_turu"]):
-                        r4.markdown(f"+{float(row['tutar_tl']):,.2f} ₺")
-                    else:
-                        r4.markdown(f"-{float(row['tutar_tl']):,.2f} ₺")
-
-                    r5.write(f"**{float(row['Güncel Bakiye (₺)']):,.2f} ₺**")
-
-                    if r6.button("🗑️", key=f"del_h_{row['id']}"):
+                    st.markdown("---")
+                    hareket_secenek = {
+                        f"#{int(r['id'])} | {r['tarih']} | {float(r['tutar_tl']):,.2f} ₺ | {r['aciklama']}": int(r["id"])
+                        for _, r in m_hareketler.iterrows()
+                    }
+                    sil_h_sec = st.selectbox("Silinecek hareketi seçin", options=list(hareket_secenek.keys()))
+                    if st.button("🗑️ Seçili Hareketi Sil", key="m_del_h_btn"):
+                        sil_hid = hareket_secenek[sil_h_sec]
+                        sil_row = db_hareketler_df[db_hareketler_df["id"] == sil_hid].iloc[0]
                         yeni_cop = {
                             "Silinme Zamanı": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                             "Modül": "Hareket",
-                            "Orijinal ID": row["id"],
-                            "Açıklama / Taraf": f"{secilen_musteri['ad']} - {row['aciklama']}",
-                            "Tutar (₺)": row["tutar_tl"],
-                            "Tüm Veri": str(row.to_dict())
+                            "Orijinal ID": sil_row["id"],
+                            "Açıklama / Taraf": f"{secilen_musteri['ad']} - {sil_row['aciklama']}",
+                            "Tutar (₺)": sil_row["tutar_tl"],
+                            "Tüm Veri": str(sil_row.to_dict())
                         }
                         guncel_cop_df = pd.concat([db_silinenler_df, pd.DataFrame([yeni_cop])], ignore_index=True)
                         verileri_kaydet("silinenler", guncel_cop_df)
-
-                        guncel_h_df = db_hareketler_df[db_hareketler_df["id"] != row["id"]]
+                        guncel_h_df = db_hareketler_df[db_hareketler_df["id"] != sil_hid]
                         verileri_kaydet("hareket", guncel_h_df)
                         st.rerun()
-                    st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
-
-                st.markdown("<br>", unsafe_allow_html=True)
-
-                if secilen_satirlar:
-                    secilen_df = pd.DataFrame(secilen_satirlar)
-                    pdf_data = pdf_ekstre_olustur(secilen_musteri, secilen_df, net_bakiye)
-                    st.download_button(
-                        label=f"📄 İşaretlenen {len(secilen_satirlar)} Kalemi PDF Ekstre Olarak İndir",
-                        data=pdf_data,
-                        file_name=f"{secilen_musteri['ad']}_Secilen_Ekstre.pdf",
-                        mime="application/pdf",
-                        type="primary"
-                    )
                 else:
-                    st.info("💡 PDF çıktısı almak için yukarıdaki listeden en az bir satır işaretleyin.")
+                    th0, th1, th2, th3, th4, th5, th6 = st.columns([0.5, 1.2, 2.0, 1.8, 1.4, 1.4, 0.6])
+                    th0.markdown("**Seç**")
+                    th1.markdown("**Tarih**")
+                    th2.markdown("**İşlem Yönü**")
+                    th3.markdown("**Açıklama / Döviz**")
+                    th4.markdown("**TL Tutar**")
+                    th5.markdown("**Kalan Borç**")
+                    th6.markdown("**Sil**")
+                    st.markdown("---")
+
+                    secilen_satirlar = []
+                    for _, row in m_hareketler.iterrows():
+                        r0, r1, r2, r3, r4, r5, r6 = st.columns([0.5, 1.2, 2.0, 1.8, 1.4, 1.4, 0.6])
+
+                        is_checked = r0.checkbox("Seç", key=f"chk_{row['id']}", label_visibility="collapsed")
+                        if is_checked:
+                            secilen_satirlar.append(row)
+
+                        r1.write(str(row["tarih"]))
+                        if "+" in str(row["islem_turu"]):
+                            r2.markdown("➕ **Mal Satışı (Borç)**")
+                        else:
+                            r2.markdown("➖ **Ödeme Alındı**")
+
+                        d_cinsi = row.get("doviz_cinsi", "TL")
+                        d_tutar = float(row.get("doviz_tutar", row["tutar_tl"]))
+                        kur_degeri = float(row.get("kur", 1.0))
+
+                        if d_cinsi != "TL":
+                            r3.write(f"{row['aciklama']} ({d_tutar:,.2f} {d_cinsi} @ {kur_degeri} TL)")
+                        else:
+                            r3.write(str(row["aciklama"]))
+
+                        if "+" in str(row["islem_turu"]):
+                            r4.markdown(f"+{float(row['tutar_tl']):,.2f} ₺")
+                        else:
+                            r4.markdown(f"-{float(row['tutar_tl']):,.2f} ₺")
+
+                        r5.write(f"**{float(row['Güncel Bakiye (₺)']):,.2f} ₺**")
+
+                        if r6.button("🗑️", key=f"del_h_{row['id']}"):
+                            yeni_cop = {
+                                "Silinme Zamanı": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                "Modül": "Hareket",
+                                "Orijinal ID": row["id"],
+                                "Açıklama / Taraf": f"{secilen_musteri['ad']} - {row['aciklama']}",
+                                "Tutar (₺)": row["tutar_tl"],
+                                "Tüm Veri": str(row.to_dict())
+                            }
+                            guncel_cop_df = pd.concat([db_silinenler_df, pd.DataFrame([yeni_cop])], ignore_index=True)
+                            verileri_kaydet("silinenler", guncel_cop_df)
+
+                            guncel_h_df = db_hareketler_df[db_hareketler_df["id"] != row["id"]]
+                            verileri_kaydet("hareket", guncel_h_df)
+                            st.rerun()
+                        st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
+
+                    st.markdown("<br>", unsafe_allow_html=True)
+
+                    if secilen_satirlar:
+                        secilen_df = pd.DataFrame(secilen_satirlar)
+                        pdf_data = pdf_ekstre_olustur(secilen_musteri, secilen_df, net_bakiye)
+                        st.download_button(
+                            label=f"📄 İşaretlenen {len(secilen_satirlar)} Kalemi PDF Ekstre Olarak İndir",
+                            data=pdf_data,
+                            file_name=f"{secilen_musteri['ad']}_Secilen_Ekstre.pdf",
+                            mime="application/pdf",
+                            type="primary"
+                        )
+                    else:
+                        st.info("💡 PDF çıktısı almak için yukarıdaki listeden en az bir satır işaretleyin.")
             else:
                 st.info("Bu müşteriye ait hareket bulunmuyor.")
 
             st.markdown("<br>", unsafe_allow_html=True)
 
-            with st.expander(f"➕ {secilen_musteri['ad']} Hesabına Otomatik Kurlu Yeni Hareket İşle", expanded=True):
+            with st.expander(f"➕ {secilen_musteri['ad']} Hesabına Otomatik Kurlu Yeni Hareket İşle", expanded=not mobil_mod):
                 with st.form("form_yeni_hareket", clear_on_submit=False):
-                    hc1, hc2, hc3, hc4 = st.columns(4)
-                    with hc1:
+                    if mobil_mod:
                         h_tarih = st.date_input("Tarih", value=date.today())
                         h_tur = st.selectbox("İşlem Yönü", ["Mal / Hizmet Satışı (+ Borç Yazıldı)", "Ödeme Alındı (- Borç Düşüldü)"])
-                    with hc2:
                         h_doviz_cinsi = st.selectbox("Para Birimi", ["TL", "EUR", "USD"])
-                    with hc3:
                         anlik_kur = anlik_kur_getir(h_doviz_cinsi)
                         h_doviz_tutar = st.number_input("Döviz / İşlem Tutarı", min_value=0.0, step=100.0)
                         h_kur = st.number_input("Anlık Kur (1 Birim = ? TL)", value=anlik_kur, step=0.01)
-                    with hc4:
                         h_aciklama = st.text_input("Açıklama / Teklif Detayı")
+                    else:
+                        hc1, hc2, hc3, hc4 = st.columns(4)
+                        with hc1:
+                            h_tarih = st.date_input("Tarih", value=date.today())
+                            h_tur = st.selectbox("İşlem Yönü", ["Mal / Hizmet Satışı (+ Borç Yazıldı)", "Ödeme Alındı (- Borç Düşüldü)"])
+                        with hc2:
+                            h_doviz_cinsi = st.selectbox("Para Birimi", ["TL", "EUR", "USD"])
+                        with hc3:
+                            anlik_kur = anlik_kur_getir(h_doviz_cinsi)
+                            h_doviz_tutar = st.number_input("Döviz / İşlem Tutarı", min_value=0.0, step=100.0)
+                            h_kur = st.number_input("Anlık Kur (1 Birim = ? TL)", value=anlik_kur, step=0.01)
+                        with hc4:
+                            h_aciklama = st.text_input("Açıklama / Teklif Detayı")
 
                     kaydet_butonu = st.form_submit_button("💾 Otomatik Kurlu Kaydet", type="primary")
                     if kaydet_butonu:
@@ -376,15 +443,21 @@ if sayfa == "👥 Müşteriler & Cari Ekstreler":
         st.subheader("📋 Müşteri Genel Durum Listesi")
 
         with st.form("form_yeni_m_satir", clear_on_submit=True):
-            mc1, mc2, mc3, mc4 = st.columns([2, 1.5, 2.5, 1])
-            with mc1:
+            if mobil_mod:
                 y_ad = st.text_input("Müşteri Firma Adı", placeholder="Firma Adı", label_visibility="collapsed")
-            with mc2:
                 y_tel = st.text_input("Telefon", placeholder="Telefon", label_visibility="collapsed")
-            with mc3:
                 y_adres = st.text_input("Adres", placeholder="Adres", label_visibility="collapsed")
-            with mc4:
-                ekle_m_basildi = st.form_submit_button("➕ Müşteri Ekle", type="primary")
+                ekle_m_basildi = st.form_submit_button("➕ Müşteri Ekle", type="primary", use_container_width=True)
+            else:
+                mc1, mc2, mc3, mc4 = st.columns([2, 1.5, 2.5, 1])
+                with mc1:
+                    y_ad = st.text_input("Müşteri Firma Adı", placeholder="Firma Adı", label_visibility="collapsed")
+                with mc2:
+                    y_tel = st.text_input("Telefon", placeholder="Telefon", label_visibility="collapsed")
+                with mc3:
+                    y_adres = st.text_input("Adres", placeholder="Adres", label_visibility="collapsed")
+                with mc4:
+                    ekle_m_basildi = st.form_submit_button("➕ Müşteri Ekle", type="primary")
 
             if ekle_m_basildi:
                 if y_ad:
@@ -399,66 +472,110 @@ if sayfa == "👥 Müşteriler & Cari Ekstreler":
 
         st.markdown("---")
 
-        m_th1, m_th2, m_th3, m_th4, m_th5, m_th6, m_th7, m_th8 = st.columns([0.8, 2.2, 1.5, 1.8, 1.2, 1.2, 0.6, 0.6])
-        m_th1.markdown("**ID**")
-        m_th2.markdown("**Müşteri Firma Adı**")
-        m_th3.markdown("**Telefon**")
-        m_th4.markdown("**Adres**")
-        m_th5.markdown("**Toplam Satış**")
-        m_th6.markdown("**Kalan Borç**")
-        m_th7.markdown("**Detay**")
-        m_th8.markdown("**Sil**")
-        st.markdown("---")
-
         if db_musteriler_df.empty:
             st.info("Henüz kayıtlı müşteri bulunmuyor.")
         else:
             musteri_listesi = db_musteriler_df.to_dict("records")
 
-            for m in musteri_listesi:
-                m_id = int(m["id"])
-                m_hareketleri = db_hareketler_df[db_hareketler_df["musteri_id"] == m_id] if not db_hareketler_df.empty else pd.DataFrame()
+            if mobil_mod:
+                for m in musteri_listesi:
+                    m_id = int(m["id"])
+                    m_hareketleri = db_hareketler_df[db_hareketler_df["musteri_id"] == m_id] if not db_hareketler_df.empty else pd.DataFrame()
+                    toplam_satis = 0.0
+                    toplam_odeme = 0.0
+                    if not m_hareketleri.empty:
+                        for _, row in m_hareketleri.iterrows():
+                            if "+" in str(row["islem_turu"]):
+                                toplam_satis += float(row["tutar_tl"])
+                            else:
+                                toplam_odeme += float(row["tutar_tl"])
+                    bakiye = toplam_satis - toplam_odeme
 
-                toplam_satis = 0.0
-                toplam_odeme = 0.0
-                if not m_hareketleri.empty:
-                    for _, row in m_hareketleri.iterrows():
-                        if "+" in str(row["islem_turu"]):
-                            toplam_satis += float(row["tutar_tl"])
-                        else:
-                            toplam_odeme += float(row["tutar_tl"])
-                bakiye = toplam_satis - toplam_odeme
+                    m_sol, m_sag = st.columns([3.5, 1.5])
+                    m_sol.write(f"**{m['ad']}**\n\nKalan: **{bakiye:,.0f} ₺**")
+                    if m_sag.button("Detay", key=f"m_detay_m_{m_id}"):
+                        st.session_state.aktif_musteri_detay = m_id
+                        st.rerun()
+                    st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
 
-                m_r1, m_r2, m_r3, m_r4, m_r5, m_r6, m_r7, m_r8 = st.columns([0.8, 2.2, 1.5, 1.8, 1.2, 1.2, 0.6, 0.6])
-                m_r1.write(str(m_id))
-                m_r2.write(f"**{m['ad']}**")
-                m_r3.write(str(m["telefon"]))
-                m_r4.write(str(m["adres"]))
-                m_r5.write(f"{toplam_satis:,.0f} ₺")
-                m_r6.write(f"{bakiye:,.0f} ₺")
-
-                if m_r7.button("🔍", key=f"detay_m_{m_id}", help=f"'{m['ad']}' detayını aç"):
-                    st.session_state.aktif_musteri_detay = m_id
-                    st.rerun()
-
-                if m_r8.button("🗑️", key=f"del_m_{m_id}", help="Müşteriyi sil ve çöp kutusuna taşı"):
+                st.markdown("---")
+                musteri_secenek = {f"#{int(m['id'])} - {m['ad']}": int(m["id"]) for m in musteri_listesi}
+                sil_m_sec = st.selectbox("Silinecek müşteriyi seçin", options=list(musteri_secenek.keys()))
+                if st.button("🗑️ Seçili Müşteriyi Arşive Taşı", key="m_del_m_btn"):
+                    sil_mid = musteri_secenek[sil_m_sec]
+                    sil_m = db_musteriler_df[db_musteriler_df["id"] == sil_mid].iloc[0].to_dict()
+                    m_h = db_hareketler_df[db_hareketler_df["musteri_id"] == sil_mid] if not db_hareketler_df.empty else pd.DataFrame()
+                    s_t = m_h[m_h["islem_turu"].astype(str).str.contains(r"\+")]["tutar_tl"].sum() if not m_h.empty else 0.0
+                    o_t = m_h[m_h["islem_turu"].astype(str).str.contains("-")]["tutar_tl"].sum() if not m_h.empty else 0.0
                     yeni_cop = {
                         "Silinme Zamanı": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                         "Modül": "Müşteri",
-                        "Orijinal ID": m_id,
-                        "Açıklama / Taraf": f"{m['ad']} (Müşteri)",
-                        "Tutar (₺)": bakiye,
-                        "Tüm Veri": str(m)
+                        "Orijinal ID": sil_mid,
+                        "Açıklama / Taraf": f"{sil_m['ad']} (Müşteri)",
+                        "Tutar (₺)": s_t - o_t,
+                        "Tüm Veri": str(sil_m)
                     }
                     guncel_cop_df = pd.concat([db_silinenler_df, pd.DataFrame([yeni_cop])], ignore_index=True)
                     verileri_kaydet("silinenler", guncel_cop_df)
-
-                    guncel_m_df = db_musteriler_df[db_musteriler_df["id"] != m_id]
+                    guncel_m_df = db_musteriler_df[db_musteriler_df["id"] != sil_mid]
                     verileri_kaydet("musteri", guncel_m_df)
-
-                    st.success(f"'{m['ad']}' arşive kaldırıldı!")
                     st.rerun()
-                st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
+            else:
+                m_th1, m_th2, m_th3, m_th4, m_th5, m_th6, m_th7, m_th8 = st.columns([0.8, 2.2, 1.5, 1.8, 1.2, 1.2, 0.6, 0.6])
+                m_th1.markdown("**ID**")
+                m_th2.markdown("**Müşteri Firma Adı**")
+                m_th3.markdown("**Telefon**")
+                m_th4.markdown("**Adres**")
+                m_th5.markdown("**Toplam Satış**")
+                m_th6.markdown("**Kalan Borç**")
+                m_th7.markdown("**Detay**")
+                m_th8.markdown("**Sil**")
+                st.markdown("---")
+
+                for m in musteri_listesi:
+                    m_id = int(m["id"])
+                    m_hareketleri = db_hareketler_df[db_hareketler_df["musteri_id"] == m_id] if not db_hareketler_df.empty else pd.DataFrame()
+
+                    toplam_satis = 0.0
+                    toplam_odeme = 0.0
+                    if not m_hareketleri.empty:
+                        for _, row in m_hareketleri.iterrows():
+                            if "+" in str(row["islem_turu"]):
+                                toplam_satis += float(row["tutar_tl"])
+                            else:
+                                toplam_odeme += float(row["tutar_tl"])
+                    bakiye = toplam_satis - toplam_odeme
+
+                    m_r1, m_r2, m_r3, m_r4, m_r5, m_r6, m_r7, m_r8 = st.columns([0.8, 2.2, 1.5, 1.8, 1.2, 1.2, 0.6, 0.6])
+                    m_r1.write(str(m_id))
+                    m_r2.write(f"**{m['ad']}**")
+                    m_r3.write(str(m["telefon"]))
+                    m_r4.write(str(m["adres"]))
+                    m_r5.write(f"{toplam_satis:,.0f} ₺")
+                    m_r6.write(f"{bakiye:,.0f} ₺")
+
+                    if m_r7.button("🔍", key=f"detay_m_{m_id}", help=f"'{m['ad']}' detayını aç"):
+                        st.session_state.aktif_musteri_detay = m_id
+                        st.rerun()
+
+                    if m_r8.button("🗑️", key=f"del_m_{m_id}", help="Müşteriyi sil ve çöp kutusuna taşı"):
+                        yeni_cop = {
+                            "Silinme Zamanı": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                            "Modül": "Müşteri",
+                            "Orijinal ID": m_id,
+                            "Açıklama / Taraf": f"{m['ad']} (Müşteri)",
+                            "Tutar (₺)": bakiye,
+                            "Tüm Veri": str(m)
+                        }
+                        guncel_cop_df = pd.concat([db_silinenler_df, pd.DataFrame([yeni_cop])], ignore_index=True)
+                        verileri_kaydet("silinenler", guncel_cop_df)
+
+                        guncel_m_df = db_musteriler_df[db_musteriler_df["id"] != m_id]
+                        verileri_kaydet("musteri", guncel_m_df)
+
+                        st.success(f"'{m['ad']}' arşive kaldırıldı!")
+                        st.rerun()
+                    st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
 
 # ==============================================================================
 # 2. MODÜL: 💸 ATÖLYE GİDERLERİ & KATEGORİ YÖNETİMİ
@@ -483,37 +600,64 @@ elif sayfa == "💸 Atölye Giderleri & Maliyet":
         secilen_kat_giderleri = db_gider_df[db_gider_df["Kategori"] == secilen_kategori].copy() if not db_gider_df.empty else pd.DataFrame()
 
         if not secilen_kat_giderleri.empty:
-            th1, th2, th3, th4, th5 = st.columns([1, 1.5, 2.5, 1.5, 0.8])
-            th1.markdown("**ID**")
-            th2.markdown("**Tarih**")
-            th3.markdown("**Açıklama**")
-            th4.markdown("**Tutar (₺)**")
-            th5.markdown("**Sil**")
-            st.markdown("---")
+            if mobil_mod:
+                for _, r in secilen_kat_giderleri.iterrows():
+                    st.write(f"**{r['Tarih']}** | **{float(r['Tutar (₺)']):,.2f} ₺**\n\n{r['Açıklama']}")
+                    st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
 
-            for _, r in secilen_kat_giderleri.iterrows():
-                r1, r2, r3, r4, r5 = st.columns([1, 1.5, 2.5, 1.5, 0.8])
-                r1.write(str(r["ID"]))
-                r2.write(str(r["Tarih"]))
-                r3.write(str(r["Açıklama"]))
-                r4.write(f"**{float(r['Tutar (₺)']):,.2f} ₺**")
-
-                if r5.button("🗑️", key=f"del_g_{r['ID']}"):
+                gider_secenek = {
+                    f"#{int(r['ID'])} | {r['Tarih']} | {float(r['Tutar (₺)']):,.2f} ₺ | {r['Açıklama']}": int(r["ID"])
+                    for _, r in secilen_kat_giderleri.iterrows()
+                }
+                sil_g_sec = st.selectbox("Silinecek harcamayı seçin", options=list(gider_secenek.keys()))
+                if st.button("🗑️ Seçili Harcamayı Sil", key="m_del_g_btn"):
+                    sil_gid = gider_secenek[sil_g_sec]
+                    sil_r = db_gider_df[db_gider_df["ID"] == sil_gid].iloc[0]
                     yeni_cop = {
                         "Silinme Zamanı": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                         "Modül": "Gider",
-                        "Orijinal ID": r["ID"],
-                        "Açıklama / Taraf": f"{r['Kategori']} - {r['Açıklama']}",
-                        "Tutar (₺)": r["Tutar (₺)"],
-                        "Tüm Veri": str(r.to_dict())
+                        "Orijinal ID": sil_r["ID"],
+                        "Açıklama / Taraf": f"{sil_r['Kategori']} - {sil_r['Açıklama']}",
+                        "Tutar (₺)": sil_r["Tutar (₺)"],
+                        "Tüm Veri": str(sil_r.to_dict())
                     }
                     guncel_cop_df = pd.concat([db_silinenler_df, pd.DataFrame([yeni_cop])], ignore_index=True)
                     verileri_kaydet("silinenler", guncel_cop_df)
-
-                    guncel_g_df = db_gider_df[db_gider_df["ID"] != r["ID"]]
+                    guncel_g_df = db_gider_df[db_gider_df["ID"] != sil_gid]
                     verileri_kaydet("gider", guncel_g_df)
                     st.rerun()
-                st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
+            else:
+                th1, th2, th3, th4, th5 = st.columns([1, 1.5, 2.5, 1.5, 0.8])
+                th1.markdown("**ID**")
+                th2.markdown("**Tarih**")
+                th3.markdown("**Açıklama**")
+                th4.markdown("**Tutar (₺)**")
+                th5.markdown("**Sil**")
+                st.markdown("---")
+
+                for _, r in secilen_kat_giderleri.iterrows():
+                    r1, r2, r3, r4, r5 = st.columns([1, 1.5, 2.5, 1.5, 0.8])
+                    r1.write(str(r["ID"]))
+                    r2.write(str(r["Tarih"]))
+                    r3.write(str(r["Açıklama"]))
+                    r4.write(f"**{float(r['Tutar (₺)']):,.2f} ₺**")
+
+                    if r5.button("🗑️", key=f"del_g_{r['ID']}"):
+                        yeni_cop = {
+                            "Silinme Zamanı": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                            "Modül": "Gider",
+                            "Orijinal ID": r["ID"],
+                            "Açıklama / Taraf": f"{r['Kategori']} - {r['Açıklama']}",
+                            "Tutar (₺)": r["Tutar (₺)"],
+                            "Tüm Veri": str(r.to_dict())
+                        }
+                        guncel_cop_df = pd.concat([db_silinenler_df, pd.DataFrame([yeni_cop])], ignore_index=True)
+                        verileri_kaydet("silinenler", guncel_cop_df)
+
+                        guncel_g_df = db_gider_df[db_gider_df["ID"] != r["ID"]]
+                        verileri_kaydet("gider", guncel_g_df)
+                        st.rerun()
+                    st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
         else:
             st.info(f"'{secilen_kategori}' kategorisine ait henüz kayıtlı bir gider bulunmuyor.")
 
@@ -521,13 +665,18 @@ elif sayfa == "💸 Atölye Giderleri & Maliyet":
 
         with st.expander(f"➕ '{secilen_kategori}' Kategorisine Yeni Harcama Ekle", expanded=True):
             with st.form(f"form_gider_{secilen_kategori}", clear_on_submit=True):
-                gc1, gc2, gc3 = st.columns(3)
-                with gc1:
+                if mobil_mod:
                     g_tarih = st.date_input("Harcama Tarihi", value=date.today())
-                with gc2:
                     g_tutar = st.number_input("Tutar (₺)", min_value=0.0, step=100.0)
-                with gc3:
                     g_aciklama = st.text_input("Açıklama / Fatura Detayı")
+                else:
+                    gc1, gc2, gc3 = st.columns(3)
+                    with gc1:
+                        g_tarih = st.date_input("Harcama Tarihi", value=date.today())
+                    with gc2:
+                        g_tutar = st.number_input("Tutar (₺)", min_value=0.0, step=100.0)
+                    with gc3:
+                        g_aciklama = st.text_input("Açıklama / Fatura Detayı")
 
                 if st.form_submit_button("💾 Gideri Kaydet", type="primary"):
                     if g_tutar > 0:
@@ -548,11 +697,15 @@ elif sayfa == "💸 Atölye Giderleri & Maliyet":
         st.subheader("📂 Gider Kategorileri ve Toplam Harcamalar")
 
         with st.form("form_yeni_kategori_satir", clear_on_submit=True):
-            kc1, kc2 = st.columns([4, 1])
-            with kc1:
+            if mobil_mod:
                 yeni_kat_ad = st.text_input("Yeni Kategori Adı", placeholder="Örn: Atölye Bakım, Sigorta vb.", label_visibility="collapsed")
-            with kc2:
-                ekle_basildi = st.form_submit_button("➕ Kategori Ekle", type="primary")
+                ekle_basildi = st.form_submit_button("➕ Kategori Ekle", type="primary", use_container_width=True)
+            else:
+                kc1, kc2 = st.columns([4, 1])
+                with kc1:
+                    yeni_kat_ad = st.text_input("Yeni Kategori Adı", placeholder="Örn: Atölye Bakım, Sigorta vb.", label_visibility="collapsed")
+                with kc2:
+                    ekle_basildi = st.form_submit_button("➕ Kategori Ekle", type="primary")
 
             if ekle_basildi:
                 if yeni_kat_ad and yeni_kat_ad not in MUTS_KATEGORILER:
@@ -566,26 +719,22 @@ elif sayfa == "💸 Atölye Giderleri & Maliyet":
 
         st.markdown("---")
 
-        kt_h1, kt_h2, kt_h3, kt_h4 = st.columns([2.5, 1.5, 0.8, 0.8])
-        kt_h1.markdown("**Kategori Adı**")
-        kt_h2.markdown("**Toplam Harcama**")
-        kt_h3.markdown("**Detay**")
-        kt_h4.markdown("**Sil**")
-        st.markdown("---")
+        if mobil_mod:
+            for kat in MUTS_KATEGORILER:
+                kat_harcamalari = db_gider_df[db_gider_df["Kategori"] == kat] if not db_gider_df.empty else pd.DataFrame()
+                kat_toplam = kat_harcamalari["Tutar (₺)"].sum() if not kat_harcamalari.empty else 0.0
 
-        for kat in MUTS_KATEGORILER:
-            kat_harcamalari = db_gider_df[db_gider_df["Kategori"] == kat] if not db_gider_df.empty else pd.DataFrame()
-            kat_toplam = kat_harcamalari["Tutar (₺)"].sum() if not kat_harcamalari.empty else 0.0
+                k_sol, k_sag = st.columns([3.5, 1.5])
+                k_sol.write(f"**{kat}**\n\nToplam: **{kat_toplam:,.2f} ₺**")
+                if k_sag.button("Detay", key=f"m_detay_kat_{kat}"):
+                    st.session_state.aktif_kategori_detay = kat
+                    st.rerun()
+                st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
 
-            kr1, kr2, kr3, kr4 = st.columns([2.5, 1.5, 0.8, 0.8])
-            kr1.write(f"**{kat}**")
-            kr2.write(f"{kat_toplam:,.2f} ₺")
-
-            if kr3.button("🔍", key=f"detay_kat_{kat}", help=f"'{kat}' detayını aç"):
-                st.session_state.aktif_kategori_detay = kat
-                st.rerun()
-
-            if kr4.button("🗑️", key=f"del_kat_{kat}", help=f"'{kat}' kategorisini sil"):
+            st.markdown("---")
+            sil_k_sec = st.selectbox("Silinecek kategoriyi seçin", options=MUTS_KATEGORILER)
+            if st.button("🗑️ Seçili Kategoriyi Sil", key="m_del_k_btn"):
+                kat_harcamalari = db_gider_df[db_gider_df["Kategori"] == sil_k_sec] if not db_gider_df.empty else pd.DataFrame()
                 if not kat_harcamalari.empty:
                     yeni_copler = []
                     for _, r in kat_harcamalari.iterrows():
@@ -599,14 +748,52 @@ elif sayfa == "💸 Atölye Giderleri & Maliyet":
                         })
                     guncel_cop_df = pd.concat([db_silinenler_df, pd.DataFrame(yeni_copler)], ignore_index=True)
                     verileri_kaydet("silinenler", guncel_cop_df)
-
-                    guncel_g_df = db_gider_df[db_gider_df["Kategori"] != kat]
+                    guncel_g_df = db_gider_df[db_gider_df["Kategori"] != sil_k_sec]
                     verileri_kaydet("gider", guncel_g_df)
-
-                MUTS_KATEGORILER.remove(kat)
-                st.success(f"'{kat}' kategorisi silindi!")
+                MUTS_KATEGORILER.remove(sil_k_sec)
                 st.rerun()
-            st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
+        else:
+            kt_h1, kt_h2, kt_h3, kt_h4 = st.columns([2.5, 1.5, 0.8, 0.8])
+            kt_h1.markdown("**Kategori Adı**")
+            kt_h2.markdown("**Toplam Harcama**")
+            kt_h3.markdown("**Detay**")
+            kt_h4.markdown("**Sil**")
+            st.markdown("---")
+
+            for kat in MUTS_KATEGORILER:
+                kat_harcamalari = db_gider_df[db_gider_df["Kategori"] == kat] if not db_gider_df.empty else pd.DataFrame()
+                kat_toplam = kat_harcamalari["Tutar (₺)"].sum() if not kat_harcamalari.empty else 0.0
+
+                kr1, kr2, kr3, kr4 = st.columns([2.5, 1.5, 0.8, 0.8])
+                kr1.write(f"**{kat}**")
+                kr2.write(f"{kat_toplam:,.2f} ₺")
+
+                if kr3.button("🔍", key=f"detay_kat_{kat}", help=f"'{kat}' detayını aç"):
+                    st.session_state.aktif_kategori_detay = kat
+                    st.rerun()
+
+                if kr4.button("🗑️", key=f"del_kat_{kat}", help=f"'{kat}' kategorisini sil"):
+                    if not kat_harcamalari.empty:
+                        yeni_copler = []
+                        for _, r in kat_harcamalari.iterrows():
+                            yeni_copler.append({
+                                "Silinme Zamanı": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                "Modül": "Gider (Silinen Kategori)",
+                                "Orijinal ID": r["ID"],
+                                "Açıklama / Taraf": f"{r['Kategori']} - {r['Açıklama']}",
+                                "Tutar (₺)": r["Tutar (₺)"],
+                                "Tüm Veri": str(r.to_dict())
+                            })
+                        guncel_cop_df = pd.concat([db_silinenler_df, pd.DataFrame(yeni_copler)], ignore_index=True)
+                        verileri_kaydet("silinenler", guncel_cop_df)
+
+                        guncel_g_df = db_gider_df[db_gider_df["Kategori"] != kat]
+                        verileri_kaydet("gider", guncel_g_df)
+
+                    MUTS_KATEGORILER.remove(kat)
+                    st.success(f"'{kat}' kategorisi silindi!")
+                    st.rerun()
+                st.markdown("<hr style='margin: 4px 0; opacity: 0.15;'>", unsafe_allow_html=True)
 
 # ==============================================================================
 # 3. MODÜL: 📊 GELİŞMİŞ GENEL FİNANS ÖZETİ VE FİLTRELEME
@@ -663,12 +850,21 @@ elif sayfa == "📊 Genel Finans Özet":
     toplam_alacak = genel_borc_tum - genel_tahsilat_tum
     net_nakit_akisi = toplam_tahsilat - toplam_gider
 
-    m1, m2, m3, m4, m5 = st.columns(5)
-    m1.metric("Verilen Mal/Hizmet", f"{toplam_satis:,.2f} ₺")
-    m2.metric("Tahsil Edilen Tutar", f"{toplam_tahsilat:,.2f} ₺")
-    m3.metric("Yapılan Harcama (Gider)", f"{toplam_gider:,.2f} ₺")
-    m4.metric("Dönem Net Nakit Akışı", f"{net_nakit_akisi:,.2f} ₺", delta="Pozitif" if net_nakit_akisi >= 0 else "Negatif")
-    m5.metric("Piyasadaki Toplam Alacak", f"{toplam_alacak:,.2f} ₺")
+    if mobil_mod:
+        m1, m2 = st.columns(2)
+        m1.metric("Satış (+)", f"{toplam_satis:,.2f} ₺")
+        m2.metric("Tahsilat (-)", f"{toplam_tahsilat:,.2f} ₺")
+        m3, m4 = st.columns(2)
+        m3.metric("Gider", f"{toplam_gider:,.2f} ₺")
+        m4.metric("Net Nakit", f"{net_nakit_akisi:,.2f} ₺")
+        st.metric("Toplam Alacak", f"{toplam_alacak:,.2f} ₺")
+    else:
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("Verilen Mal/Hizmet", f"{toplam_satis:,.2f} ₺")
+        m2.metric("Tahsil Edilen Tutar", f"{toplam_tahsilat:,.2f} ₺")
+        m3.metric("Yapılan Harcama (Gider)", f"{toplam_gider:,.2f} ₺")
+        m4.metric("Dönem Net Nakit Akışı", f"{net_nakit_akisi:,.2f} ₺", delta="Pozitif" if net_nakit_akisi >= 0 else "Negatif")
+        m5.metric("Piyasadaki Toplam Alacak", f"{toplam_alacak:,.2f} ₺")
 
     st.markdown("---")
 
@@ -734,6 +930,45 @@ else:
 
     if db_silinenler_df.empty:
         st.success("🎉 Geri dönüşüm kutusu tertemiz! Silinen hiçbir kayıt yok.")
+    elif mobil_mod:
+        cop_secenek = {
+            f"{c_row.get('Modül', '')} | {float(c_row.get('Tutar (₺)', 0)):,.2f} ₺ | {c_row.get('Açıklama / Taraf', '')}": idx
+            for idx, c_row in db_silinenler_df.iterrows()
+        }
+        for etiket in cop_secenek.keys():
+            st.write(f"• {etiket}")
+
+        st.markdown("---")
+        secili_cop_etiket = st.selectbox("İşlem yapılacak kaydı seçin", options=list(cop_secenek.keys()))
+        secili_idx = cop_secenek[secili_cop_etiket]
+        row_data = db_silinenler_df.loc[secili_idx]
+
+        if st.button("♻️ Seçileni Geri Yükle", type="primary", use_container_width=True):
+            modul = str(row_data.get("Modül", ""))
+            tum_veri_str = str(row_data.get("Tüm Veri", "{}"))
+            try:
+                veri_dict = ast.literal_eval(tum_veri_str)
+            except Exception:
+                veri_dict = {}
+
+            if modul == "Müşteri" and veri_dict:
+                db_musteriler_df = pd.concat([db_musteriler_df, pd.DataFrame([veri_dict])], ignore_index=True)
+                verileri_kaydet("musteri", db_musteriler_df)
+            elif modul == "Hareket" and veri_dict:
+                db_hareketler_df = pd.concat([db_hareketler_df, pd.DataFrame([veri_dict])], ignore_index=True)
+                verileri_kaydet("hareket", db_hareketler_df)
+            elif modul == "Gider" and veri_dict:
+                db_gider_df = pd.concat([db_gider_df, pd.DataFrame([veri_dict])], ignore_index=True)
+                verileri_kaydet("gider", db_gider_df)
+
+            kalan_cop_df = db_silinenler_df.drop(index=secili_idx)
+            verileri_kaydet("silinenler", kalan_cop_df)
+            st.rerun()
+
+        if st.button("🔥 Seçileni Kalıcı Sil", type="secondary", use_container_width=True):
+            kalan_cop_df = db_silinenler_df.drop(index=secili_idx)
+            verileri_kaydet("silinenler", kalan_cop_df)
+            st.rerun()
     else:
         st.info("💡 Tablodan satırları işaretleyerek **seçtiklerinizi kalıcı olarak silebilir** veya **eski yerine geri yükleyebilirsiniz**.")
 
